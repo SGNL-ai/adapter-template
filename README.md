@@ -33,15 +33,25 @@ Requests to the adapter invoke the `GetPage` method.
 
 ### Adapter Authentication
 
-An adapter authenticates incoming gRPC requests via the `token` metadata key. The value of this key must match one of the tokens in the `ADAPTER_TOKENS` file that you define. The `ADAPTER_TOKENS` file is a JSON array of strings, where each string is a token. Only one token is required, but multiple tokens can be defined in the event that a token needs to be rotated.
+An adapter authenticates incoming gRPC requests via the `token` metadata key. The SHA-256 digest of the value of this key must match one of the entries in the `ADAPTER_TOKENS` file that you define. The `ADAPTER_TOKENS` file is a JSON array of strings, where each string is the hex-encoded SHA-256 digest of a token, prefixed with `sha256:`. Only one token is required, but multiple tokens can be defined in the event that a token needs to be rotated.
 
 For example, an `ADAPTER_TOKENS` file may look like:
 
 ```
-["<token1>", "<token2>", ...]
+["sha256:<digest of token1>", "sha256:<digest of token2>", ...]
 ```
 
 While an adapter does not validate the tokens defined, we recommend generating tokens with a length of at least 64 random bytes using a cryptographically secure pseudo random number generator (CSPRNG). For example, `openssl rand 64 | openssl enc -base64 -A`.
+
+To compute the digest of a token, run the following command and prefix the 64-character output with `sha256:`:
+
+```
+printf '%s' "<token>" | sha256sum | cut -d' ' -f1
+```
+
+The token itself, not its digest, is what you configure on the adapter in SGNL and what is sent in the `token` metadata key. The `ADAPTER_TOKENS` file only needs to contain the digest.
+
+Raw tokens in the `ADAPTER_TOKENS` file (for example, `["<token1>"]`) are still accepted, but are deprecated and support will be removed in a future release. The adapter logs a deprecation message when the file contains raw tokens. Digests require [adapter-framework](https://github.com/SGNL-ai/adapter-framework) v0.39.0 or later.
 
 Once this file is created, set the `AUTH_TOKENS_PATH` environment variable to the path of the `ADAPTER_TOKENS` file. More information on starting an adapter is discussed below in the [Getting Started](#1-getting-started) section.
 
@@ -63,10 +73,10 @@ Once this file is created, set the `AUTH_TOKENS_PATH` environment variable to th
 
 1. Modify the adapter implementation in package `pkg/adapter` to query your datasource. All the code that must be modified is identified with `SCAFFOLDING` comments. More implementation details are discussed in the [Understanding this Template](#3-understanding-this-template) section. For these steps, the code can be left as-is just to get the adapter running.
 
-1. Create a JSON file (for example, `authTokens.json`) that will contain the tokens used to authenticate requests to the adapter. The tokens must be stored in the following format and note down the path of the file. 
+1. Create a JSON file (for example, `authTokens.json`) that will contain the digests of the tokens used to authenticate requests to the adapter. The digests must be stored in the following format, as described in [Adapter Authentication](#adapter-authentication). Note down the path of the file.
 
    ```
-   ["<token1>", "<token2>", ...]
+   ["sha256:<digest of token1>", "sha256:<digest of token2>", ...]
    ```
 
 1. If you don't need to build a Docker image, you can directly run the adapter. Set the `AUTH_TOKENS_PATH` environment variable to the path of the tokens file created in the previous step. Then run `go run cmd/adapter/main.go`. Otherwise, proceed to the next step.
